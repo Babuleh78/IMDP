@@ -7,11 +7,20 @@ from functools import lru_cache
 from threading import Thread
 from tkinter import filedialog, messagebox, simpledialog
 from PIL import Image, ImageDraw, ImageFont, ImageTk
-from experiments import BASE, DATA, Config, Simulation, save, series, summarize
+from experiments import DATA, Config, Simulation, save, series, summarize
 
 WIDTH, HEIGHT = 1200, 660
-SKY, MINT, AMBER, RED = "#55d9f6", "#66e4bc", "#ffc465", "#ff878e"
-INK, MUTED, EDGE, PANEL = "#f3f7ff", "#a0b7cd", "#274561", "#11253b"
+BACKGROUND, PANEL, EDGE = "#edf0f2", "#fafbfc", "#cbd2d8"
+INK, MUTED, ACCENT = "#202c37", "#526271", "#38546c"
+SELECTED, BARS, LIMIT = "#e0e8ee", "#638095", "#864e3b"
+STATES = {
+    "G": ("Готовы к выдаче", "#f7f9fa"),
+    "E": ("У арендатора", "#dce6ef"),
+    "Qr": ("Ожидают ремонта", "#f1e2dd"),
+    "R": ("В ремонте", "#e7d8c5"),
+    "Qc": ("Ожидают проверки", "#e7e5ed"),
+    "C": ("На проверке", "#d9e5e0"),
+}
 NAV = ["Парк", "Аналитика", "Сценарии"]
 LABELS = ["Базовый вариант", "Парк 40 шт.", "Парк 80 шт.", "Один мастер",
           "Три мастера", "Спрос 0,5 в час", "Спрос 1,5 в час"]
@@ -56,114 +65,147 @@ class Dashboard:
         self.sim = Simulation(cfg, int(rows[0]["seed"]))
         self.result = self.sim.run()
 
-    def box(self, left, top, right, bottom, fill=PANEL, border=EDGE, radius=8):
-        self.draw.rounded_rectangle((left, top, right, bottom), radius, fill, border)
+    def box(self, left, top, right, bottom, fill=PANEL, border=EDGE):
+        self.draw.rectangle((left, top, right, bottom), fill, border)
 
-    def text(self, left, top, content, size=18, color=INK, bold=False, anchor="la"):
+    def text(self, left, top, content, size=17, color=INK, bold=False, anchor="lm"):
         self.draw.text((left, top), str(content), font=font(size, bold), fill=color, anchor=anchor)
 
     def render(self, page, waiting=False):
-        self.image = Image.new("RGB", (WIDTH, HEIGHT), "#091827")
+        self.image = Image.new("RGB", (WIDTH, HEIGHT), BACKGROUND)
         self.draw = ImageDraw.Draw(self.image)
-        self.text(28, 17, "ПРОКАТ   /   РАДИОСВЯЗЬ", 22, SKY, True)
+        self.draw.rectangle((0, 0, WIDTH, 66), fill=PANEL)
+        self.draw.line((0, 66, WIDTH, 66), EDGE)
+        self.text(28, 33, "Прокат радиостанций", 21, INK, True)
         for index, name in enumerate(NAV):
-            left = 397 + index * 148
-            self.box(left, 12, left + 140, 55, "#1a3c58" if index == page else PANEL)
-            self.text(left + 70, 21, name, 17, SKY if index == page else INK, True, "ma")
-        self.box(862, 12, 1040, 55, MINT)
-        self.text(951, 21, "Расчёт…" if waiting else "Параметры", 17, "#102e34", True, "ma")
+            center = 471 + index * 148
+            active = index == page
+            self.text(center, 33, name, 17, ACCENT if active else MUTED, active, "mm")
+            if active:
+                self.draw.line((center - 58, 65, center + 58, 65), ACCENT, 3)
+        self.box(862, 12, 1040, 55, ACCENT, ACCENT)
+        self.text(951, 33, "Расчёт…" if waiting else "Параметры", 17, PANEL, True, "mm")
         self.box(1052, 12, 1172, 55)
-        self.text(1112, 21, "Экспорт", 17, INK, True, "ma")
-        self.text(28, 77, ["Состояние парка на конец прогона",
-                           "Разброс оценок по повторам", "Сравнение семи вариантов"][page], 25, INK, True)
-        self.text(1172, 83, f"{self.title}    /    {self.cfg.fleet} шт.    /    мастеров: "
-                  f"{self.cfg.staff}    /    {fmt(self.cfg.rate, 1)} заявки в час", 17, MUTED, False, "ra")
+        self.text(1112, 33, "Экспорт", 17, ACCENT, True, "mm")
+        headings = ["Состояние парка", "Результаты по повторам", "Сравнение сценариев"]
+        self.text(28, 100, headings[page], 24, INK, True)
+        if page == 2:
+            details = f"{len(self.scenarios)} сценариев     ·     {len(self.rows)} повторов в каждом"
+        else:
+            rate = str(self.cfg.rate).replace(".", ",")
+            details = (f"{self.title}     ·     Приборов: {self.cfg.fleet}     ·     "
+                       f"Мастеров: {self.cfg.staff}     ·     Спрос, заявок/ч: {rate}")
+        self.text(1172, 101, details, 16, MUTED, anchor="rm")
         [self.fleet, self.analytics, self.compare][page]()
         return self.image
 
-    def cards(self, values):
-        for index, (label, value, color) in enumerate(values):
-            left = 28 + index * 289
-            self.box(left, 524, left + 277, 616)
-            self.text(left + 16, 535, label, 16, MUTED)
-            self.text(left + 16, 559, value, 29, color, True)
+    def metrics(self, values):
+        self.box(28, 521, 1172, 614)
+        for index, (label, value) in enumerate(values):
+            left = 28 + index * 286
+            if index:
+                self.draw.line((left, 536, left, 599), EDGE)
+            self.text(left + 20, 546, label, 16, MUTED)
+            self.text(left + 20, 582, value, 26, INK, True)
 
     def fleet(self):
         self.box(28, 133, 761, 503)
-        self.box(775, 133, 1172, 503)
-        self.text(49, 151, "РАДИОСТАНЦИИ    /    № прибора", 17, SKY, True)
-        self.text(741, 151, f"t = {self.cfg.stop} ч", 17, MUTED, False, "ra")
-        palette = {"G": MINT, "E": SKY, "Qr": RED, "R": AMBER, "Qc": "#cca3ff", "C": "#eb9ed0"}
-        names = ["Готовы к выдаче", "У арендатора", "Ожидают ремонта", "В ремонте",
-                 "Ожидают проверки", "На проверке"]
+        self.text(48, 160, "Радиостанции", 18, INK, True)
+        self.text(741, 160, f"Конец прогона, {self.cfg.stop} ч", 16, MUTED, anchor="rm")
+        self.draw.line((28, 185, 761, 185), EDGE)
+        rows = (self.cfg.fleet + 9) // 10
+        step = min(48, 288 // rows)
+        for index, radio in enumerate(self.sim.radios):
+            left = 48 + index % 10 * 70
+            top = 200 + index // 10 * step
+            bottom = top + step - 6
+            middle = (top + bottom) // 2
+            self.box(left, top, left + 63, bottom, STATES[radio.state][1])
+            self.text(left + 7, middle, f"{index + 1:02d}", 16, INK, True)
+            self.text(left + 56, middle, radio.state, 14, ACCENT, anchor="rm")
+
+        self.box(777, 133, 1172, 503)
+        self.text(797, 160, "Состояние", 18, INK, True)
+        self.text(1152, 160, "Приборов", 16, MUTED, anchor="rm")
+        self.draw.line((777, 185, 1172, 185), EDGE)
         counts = Counter(radio.state for radio in self.sim.radios)
-        for idx, radio in enumerate(self.sim.radios):
-            left = 50 + idx % 10 * 70
-            top = 195 + idx // 10 * 37
-            self.box(left, top, left + 59, top + 29, "#0b1c2f", palette[radio.state], 4)
-            self.text(left + 29, top + 2, f"{idx+1:02d}", 16, palette[radio.state], True, "ma")
-        self.text(797, 151, "СОСТОЯНИЯ    /    шт.", 17, SKY, True)
-        for idx, key in enumerate(palette):
-            top = 194 + idx * 40
-            self.text(797, top, key, 18, palette[key], True)
-            self.text(847, top, names[idx], 18)
-            self.text(1148, top, counts[key], 18, palette[key], True, "ra")
-        self.text(798, 456, "Активных договоров", 19, MUTED)
-        self.text(1148, 456, len(self.sim.active), 19, INK, True, "ra")
+        for index, (key, (name, shade)) in enumerate(STATES.items()):
+            middle = 208 + index * 42
+            self.box(797, middle - 13, 835, middle + 13, shade)
+            self.text(816, middle, key, 15, ACCENT, True, "mm")
+            self.text(849, middle, name)
+            self.text(1152, middle, counts[key], 18, INK, True, "rm")
+        self.draw.line((777, 444, 1172, 444), EDGE)
+        self.text(797, 473, "Активных договоров", 17, INK, True)
+        self.text(1152, 473, len(self.sim.active), 18, INK, True, "rm")
+
         row = self.result
-        self.cards([("Заявки", row["arrivals"], INK), ("Отклонено", row["losses"], RED),
-                    ("Потери", pct(row["p_loss"]), AMBER), ("Простой в аренде", pct(row["d_active"]), SKY)])
-        self.text(28, 626, f"Повтор 1   /   seed {self.rows[0]['seed']}   /   показатели за часы [336, 2160)   /   состояние до событий на правой границе", 16, MUTED)
+        self.metrics([("Всего заявок", row["arrivals"]), ("Отклонено", row["losses"]),
+                      ("Потери заявок", pct(row["p_loss"])), ("Простой в аренде", pct(row["d_active"]))])
+        self.text(28, 636, f"Повтор 1     ·     Начальное число: {self.rows[0]['seed']}     ·     "
+                  f"Период наблюдения: [{self.cfg.warm}, {self.cfg.stop}) ч", 15, MUTED)
 
     def analytics(self):
-        for panel, (key, name, limit, color) in enumerate([("p_loss","Потери заявок",5, SKY),
-                                                         ("d_active","Простой в аренде",3, MINT)]):
-            left = 28 + panel * 578
+        charts = [("p_loss", "Потери заявок", 5), ("d_active", "Простой в аренде", 3)]
+        for index, (key, name, limit) in enumerate(charts):
+            left = 28 + index * 578
             self.box(left, 133, left + 566, 503)
-            self.text(left + 20, 149, name + ", %", 20, INK, True)
+            self.text(left + 20, 160, name + ", %", 18, INK, True)
+            self.text(left + 545, 160, f"Порог {limit} %", 16, LIMIT, anchor="rm")
+            self.draw.line((left, 185, left + 566, 185), EDGE)
             values = [num(row, key) * 100 for row in self.rows]
             ceiling = max(max(values), limit) * 1.15
+
             def ypos(value):
-                return 409 - value * 194 / ceiling
+                return 405 - round(value * 195 / ceiling)
+
             for value in (0, ceiling / 2, ceiling):
-                self.draw.line([left+65, ypos(value), left+538, ypos(value)], EDGE, 1)
-                self.text(left+56, ypos(value)-10, fmt(value, 1), 15, MUTED, False, "ra")
-            for idx, value in enumerate(values):
-                start = left + 66 + idx * 15.7
-                self.draw.rectangle((start, ypos(value), start+10, 409), color)
-            self.draw.line([left+65, ypos(limit), left+538, ypos(limit)], RED, 2)
-            self.text(left+536, 153, f"Порог {limit} %", 16, RED, False, "ra")
-            for idx in (1, 5, 10, 15, 20, 25, 30):
-                self.text(left+71+(idx-1)*15.7, 412, idx, 15, MUTED, False, "ma")
-            self.text(left+20, 454, "Среднее   " + pct(num(self.summary, key)), 18, color, True)
-            bounds = [fmt(num(self.summary, key + end)*100) for end in ("_lo", "_hi")]
-            self.text(left+542, 455, "95 % ДИ   ["+"; ".join(bounds)+"]", 17, MUTED, False, "ra")
-        self.cards([(label,pct(num(self.summary, key)),color) for label,key,color in
-                    [("Эксплуатация","u_E",SKY),("Готовый резерв","u_G",MINT),
-                     ("Исправность","a_tech",INK),("Загрузка мастеров","rho",AMBER)]])
-        self.text(28, 626, "По горизонтали — номер повтора. Красная линия — ограничение на среднее, а не на каждый отдельный прогон.", 16, MUTED)
+                self.draw.line((left + 64, ypos(value), left + 544, ypos(value)), EDGE)
+                self.text(left + 53, ypos(value), fmt(value, 1), 15, MUTED, anchor="rm")
+            for pos, value in enumerate(values, 1):
+                center = left + 72 + (pos - 1) * 16
+                if value > 0:
+                    self.draw.rectangle((center - 5, min(404, ypos(value)), center + 5, 404), BARS)
+                if pos == 1 or pos % 5 == 0:
+                    self.text(center, 423, pos, 15, MUTED, anchor="mm")
+            for start in range(left + 64, left + 544, 12):
+                self.draw.line((start, ypos(limit), start + 7, ypos(limit)), LIMIT, 2)
+            self.draw.line((left, 446, left + 566, 446), EDGE)
+            self.text(left + 20, 474, "Среднее: " + pct(num(self.summary, key)), 17, INK, True)
+            bounds = [fmt(num(self.summary, key + end) * 100) for end in ("_lo", "_hi")]
+            self.text(left + 546, 474, "95 % ДИ: [" + "; ".join(bounds) + "] %", 16, MUTED, anchor="rm")
+
+        self.metrics([(label, pct(num(self.summary, key))) for label, key in
+                      [("Эксплуатация", "u_E"), ("Готовый резерв", "u_G"),
+                       ("Исправность", "a_tech"), ("Загрузка мастеров", "rho")]])
+        self.text(28, 636, "По горизонтали — номер повтора. Пунктиром отмечен порог для среднего значения.", 15, MUTED)
 
     def compare(self):
-        self.box(28,133,1172,545)
-        positions = [50,305,453,608,765,914,1046]
-        for left, label in zip(positions, ["Вариант","Потери","Верх. ДИ","Простой","Верх. ДИ","Загрузка","Итог"]):
-            self.text(left,151,label,17,MUTED,True)
+        self.box(28, 133, 1172, 530)
+        self.box(28, 133, 1172, 186, "#e4e9ed")
+        columns = [(377, "Потери", "p_loss"), (509, "Верх. ДИ", "p_loss_hi"),
+                   (649, "Простой", "d_active"), (781, "Верх. ДИ", "d_active_hi"),
+                   (922, "Загрузка", "rho")]
+        self.text(49, 160, "Вариант", 16, MUTED, True)
+        for right, label, _ in columns:
+            self.text(right, 160, label, 16, MUTED, True, "rm")
+        self.text(981, 160, "Отбор", 16, MUTED, True)
         for index, row in enumerate(self.scenarios):
-            top = 196 + index * 49
-            if self.title == LABELS[index]:
-                self.box(38,top-9,1162,top+34,"#193851","#193851",4)
-            self.text(50,top,LABELS[index],18,INK,True)
-            for left, key in zip(positions[1:], ["p_loss","p_loss_hi","d_active","d_active_hi","rho"]):
-                value = num(row,key)
-                color = INK
-                if key.endswith("_hi"):
-                    color = MINT if value < (.05 if key.startswith("p") else .03) else RED
-                self.text(left,top,pct(value),18,color)
+            top = 187 + index * 49
+            middle = top + 24
+            selected = self.title == LABELS[index]
+            if selected:
+                self.draw.rectangle((29, top, 1171, top + 47), SELECTED)
+                self.draw.rectangle((28, top, 31, top + 47), ACCENT)
+            self.draw.line((28, top + 48, 1172, top + 48), EDGE)
+            self.text(49, middle, LABELS[index], 17, INK, selected)
+            for right, _, key in columns:
+                self.text(right, middle, pct(num(row, key)), 17, INK, anchor="rm")
             ok = int(row["ok"])
-            self.text(1046,top,"Проходит" if ok else "Нет",18,MINT if ok else RED,True)
-        self.text(28,569,"Критерий отбора",18,SKY,True)
-        self.text(210,569,"Верхние границы 95 % ДИ ниже 5 % по потерям и 3 % по простою.",18)
-        self.text(28,615,"Нажмите на строку, чтобы открыть парк и аналитику выбранного сценария. Для каждого варианта выполнено 30 повторов.",16,MUTED)
+            self.text(981, middle, "Проходит" if ok else "Не проходит", 17, ACCENT if ok else LIMIT, True)
+        self.text(28, 565, "Критерий отбора", 17, INK, True)
+        self.text(28, 594, "Верхние границы 95 %-х доверительных интервалов ниже 5 % по потерям и 3 % по простою.")
+        self.text(28, 636, "Выберите строку, чтобы открыть состояние парка для этого сценария.", 15, MUTED)
 
 
 def main():
@@ -177,7 +219,7 @@ def main():
     root = tk.Tk()
     root.title("ИМДП   /   Пункт проката радиостанций")
     scale = min(1., (root.winfo_screenwidth()-32)/WIDTH, (root.winfo_screenheight()-110)/HEIGHT)
-    view = tk.Label(root, borderwidth=0, cursor="hand2")
+    view = tk.Label(root, borderwidth=0)
     view.pack()
     root.resizable(False, False)
     page = 0
@@ -186,7 +228,7 @@ def main():
     def refresh():
         image = panel.render(page, waiting)
         view.image = ImageTk.PhotoImage(image.resize((int(WIDTH*scale),int(HEIGHT*scale)), Image.Resampling.LANCZOS))
-        view.configure(image=view.image)
+        view.configure(image=view.image, cursor="watch" if waiting else "arrow")
 
     def done(data):
         nonlocal waiting, page
@@ -206,43 +248,62 @@ def main():
             data = error
         root.after(0, done, data)
 
+    def control_at(event):
+        left, top = event.x / scale, event.y / scale
+        if 12 <= top <= 55:
+            if 397 <= left < 841:
+                return "tab", int((left - 397) // 148)
+            if 862 <= left <= 1040:
+                return "parameters", None
+            if 1052 <= left <= 1172:
+                return "export", None
+        if page == 2 and 28 <= left <= 1172 and 187 <= top < 530:
+            return "scenario", int((top - 187) // 49)
+        return None, None
+
+    def cursor(event):
+        action, _ = control_at(event)
+        view.configure(cursor="watch" if waiting else "hand2" if action else "arrow")
+
     def click(event):
         nonlocal page, waiting
         if waiting:
             return
-        left, top = event.x/scale, event.y/scale
-        if 12 <= top <= 55:
-            if 397 <= left < 841:
-                page = int((left-397)//148)
-            elif 862 <= left <= 1040:
-                fleet = simpledialog.askinteger("Радиостанции", "Размер парка (1–80)", minvalue=1,
-                                                maxvalue=80, initialvalue=panel.cfg.fleet)
-                if fleet is None:
-                    return
-                staff = simpledialog.askinteger("Сервис", "Число мастеров", minvalue=1, maxvalue=fleet,
-                                                initialvalue=min(fleet,panel.cfg.staff))
-                if staff is None:
-                    return
-                rate = simpledialog.askfloat("Спрос", "Заявок в час (0.1–3.0, через точку)", minvalue=.1,
-                                             maxvalue=3., initialvalue=panel.cfg.rate)
-                if rate is None:
-                    return
-                waiting = True
-                Thread(target=run, args=(Config(fleet, staff, rate),), daemon=True).start()
-            elif 1052 <= left <= 1172:
-                target = filedialog.asksaveasfilename(defaultextension=".png", filetypes=[("Экран","*.png"), ("Прогоны","*.csv")])
-                if target:
-                    from pathlib import Path
-                    path = Path(target)
-                    if path.suffix.lower() == ".csv":
-                        save(path, panel.rows)
-                    else:
-                        panel.image.save(path, format="PNG")
-        elif page == 2 and 38 <= left <= 1162 and 187 <= top < 530:
-            panel.select(int((top-187)//49))
+        action, index = control_at(event)
+        if action == "tab":
+            page = index
+        elif action == "scenario":
+            panel.select(index)
             page = 0
+        elif action == "parameters":
+            fleet = simpledialog.askinteger("Радиостанции", "Размер парка (1–80)", minvalue=1,
+                                            maxvalue=80, initialvalue=panel.cfg.fleet)
+            if fleet is None:
+                return
+            staff = simpledialog.askinteger("Сервис", "Число мастеров", minvalue=1, maxvalue=fleet,
+                                            initialvalue=min(fleet,panel.cfg.staff))
+            if staff is None:
+                return
+            rate = simpledialog.askfloat("Спрос", "Заявок в час (0.1–3.0, через точку)", minvalue=.1,
+                                         maxvalue=3., initialvalue=panel.cfg.rate)
+            if rate is None:
+                return
+            waiting = True
+            Thread(target=run, args=(Config(fleet, staff, rate),), daemon=True).start()
+        elif action == "export":
+            target = filedialog.asksaveasfilename(defaultextension=".png", filetypes=[("Экран","*.png"), ("Прогоны","*.csv")])
+            if target:
+                from pathlib import Path
+                path = Path(target)
+                if path.suffix.lower() == ".csv":
+                    save(path, panel.rows)
+                else:
+                    panel.image.save(path, format="PNG")
+        else:
+            return
         refresh()
 
+    view.bind("<Motion>", cursor)
     view.bind("<Button-1>",click)
     refresh()
     root.mainloop()
