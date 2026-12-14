@@ -21,8 +21,8 @@ STATES = {
     "Qc": ("Ожидают проверки", "#e7e5ed"),
     "C": ("На проверке", "#d9e5e0"),
 }
-NAV = ["Парк", "Аналитика", "Сценарии"]
-LABELS = ["Базовый вариант", "Парк 40 шт.", "Парк 80 шт.", "Один мастер",
+NAV = ["Станции", "Аналитика", "Сценарии"]
+LABELS = ["Базовый вариант", "40 радиостанций", "80 радиостанций", "Один мастер",
           "Три мастера", "Спрос 0,5 в час", "Спрос 1,5 в час"]
 
 
@@ -87,7 +87,7 @@ class Dashboard:
         self.text(951, 33, "Расчёт…" if waiting else "Параметры", 17, PANEL, True, "mm")
         self.box(1052, 12, 1172, 55)
         self.text(1112, 33, "Экспорт", 17, ACCENT, True, "mm")
-        headings = ["Состояние парка", "Результаты по повторам", "Сравнение сценариев"]
+        headings = ["Состояние радиостанций", "Результаты по повторам", "Сравнение сценариев"]
         self.text(28, 100, headings[page], 24, INK, True)
         if page == 2:
             details = f"{len(self.scenarios)} сценариев     ·     {len(self.rows)} повторов в каждом"
@@ -176,7 +176,7 @@ class Dashboard:
             self.text(left + 546, 474, "95 % ДИ: [" + "; ".join(bounds) + "] %", 16, MUTED, anchor="rm")
 
         self.metrics([(label, pct(num(self.summary, key))) for label, key in
-                      [("Эксплуатация", "u_E"), ("Готовый резерв", "u_G"),
+                      [("Эксплуатация", "u_E"), ("Готовы к выдаче", "u_G"),
                        ("Исправность", "a_tech"), ("Загрузка мастеров", "rho")]])
         self.text(28, 636, "По горизонтали — номер повтора. Пунктиром отмечен порог для среднего значения.", 15, MUTED)
 
@@ -205,7 +205,7 @@ class Dashboard:
             self.text(981, middle, "Проходит" if ok else "Не проходит", 17, ACCENT if ok else LIMIT, True)
         self.text(28, 565, "Критерий отбора", 17, INK, True)
         self.text(28, 594, "Верхние границы 95 %-х доверительных интервалов ниже 5 % по потерям и 3 % по простою.")
-        self.text(28, 636, "Выберите строку, чтобы открыть состояние парка для этого сценария.", 15, MUTED)
+        self.text(28, 636, "Выберите строку, чтобы открыть состояние радиостанций для этого сценария.", 15, MUTED)
 
 
 def main():
@@ -276,7 +276,7 @@ def main():
             panel.select(index)
             page = 0
         elif action == "parameters":
-            fleet = simpledialog.askinteger("Радиостанции", "Размер парка (1–80)", minvalue=1,
+            fleet = simpledialog.askinteger("Радиостанции", "Число станций (1–80)", minvalue=1,
                                             maxvalue=80, initialvalue=panel.cfg.fleet)
             if fleet is None:
                 return

@@ -400,7 +400,7 @@ class Window:
                "stats":"Открыть время простоя, договоров и загрузку мастеров",
                "finish":"Перейти к результату этого прогона   ·   End",
                "log":"Колесо — листать, щелчок — подробности и экспорт",
-               "params":"Задать новый размер парка, число мастеров и спрос",
+               "params":"Задать число станций, число мастеров и спрос",
                "case":"Выбрать сценарий или контрольный пример из § 3.3"}
         hint=hints.get(self.hover,"Пробел — пуск / пауза     ←  → — шаг     F11 — экран")
         if self.hover in PANELS:hint="Показать полный список станций в этом состоянии"
@@ -566,7 +566,7 @@ class Window:
                     self.line(left+11,bottom-9,left+11+part*(w-22),bottom-9,fill=ink,w=4)
             elif w>150:
                 self.label(x,y-14,f"№ {small_id(idx)}",24,ink,True,"center")
-                desc="до "+clock(radio.deadline) if radio.contract else "В резерве"
+                desc="до "+clock(radio.deadline) if radio.contract else "Готова к выдаче"
                 self.label(x,y+14,desc,15,ink,False,"center")
             else:
                 self.label(x,y-.8,small_id(idx),14 if h<25 else 16,ink,True,"center")

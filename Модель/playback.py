@@ -19,8 +19,8 @@ CASES = (
     Scenario("Один мастер", Config(staff=1)),
     Scenario("45 станций · 2 мастера", Config(45, 2)),
     Scenario("43 станции · 3 мастера", Config(43, 3)),
-    Scenario("Парк из 40 станций", Config(40, 2)),
-    Scenario("Парк из 80 станций", Config(80, 2)),
+    Scenario("40 радиостанций", Config(40, 2)),
+    Scenario("80 радиостанций", Config(80, 2)),
     Scenario("Три мастера", Config(staff=3)),
     Scenario("Спрос 0,5 в час", Config(rate=.5)),
     Scenario("Спрос 1,5 в час", Config(rate=1.5)),
@@ -164,7 +164,7 @@ def message(row):
     if task == "C_start":
         return f"{name} проверка · мастер {master}"
     if task == "R_end":
-        return f"{name} исправна · " + ("к арендатору" if state == "E" else "в резерв")
+        return f"{name} исправна · " + ("к арендатору" if state == "E" else "к выдаче")
     if task == "C_end":
-        return f"{name} проверена · в резерв"
+        return f"{name} проверена · к выдаче"
     return task
